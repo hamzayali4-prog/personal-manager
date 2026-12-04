@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and preferences for ALI HAMZA workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 255 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "currency": { "type": "string", "enum": ["PKR", "USD", "EUR", "GBP", "AED", "SAR"] },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "monthlyAlertThresholdPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "currency", "timezone", "theme", "monthlyAlertThresholdPct", "createdAt", "updatedAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "Financial account (Cash, Bank, Easypaisa, or JazzCash) owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "enum": ["cash", "bank", "easypaisa", "jazzcash"] },
+        "institution": { "type": "string", "maxLength": 80 },
+        "accountNumberLast4": { "type": "string", "maxLength": 16 },
+        "balance": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "isArchived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "balance", "currency", "isArchived", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Custom or standard income/expense category owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "color": { "type": "string", "maxLength": 20 },
+        "isCustom": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "color", "isCustom", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Income or expense ledger entry linked to an account and category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "title": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "categoryId", "categoryName", "type", "amount", "title", "date", "paymentMethod", "createdAt", "updatedAt"]
+    },
+    "Transfer": {
+      "title": "Transfer",
+      "description": "Account-to-account funds transfer record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "fromAccountId": { "type": "string", "maxLength": 128 },
+        "toAccountId": { "type": "string", "maxLength": 128 },
+        "fromAccountName": { "type": "string", "maxLength": 80 },
+        "toAccountName": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fromAccountId", "toAccountId", "fromAccountName", "toAccountName", "amount", "fee", "date", "createdAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly spending cap and alert threshold for an expense category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "monthlyLimit": { "type": "number" },
+        "alertThresholdPct": { "type": "number" },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "categoryId", "categoryName", "monthlyLimit", "alertThresholdPct", "monthKey", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Target savings goal with accumulated balance and target date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "targetDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "linkedAccountId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "targetAmount", "currentAmount", "targetDate", "status", "createdAt", "updatedAt"]
+    },
+    "Debt": {
+      "title": "Debt",
+      "description": "Personal receivable (lent) or payable (borrowed) loan record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "personName": { "type": "string", "maxLength": 100 },
+        "direction": { "type": "string", "enum": ["lent", "borrowed"] },
+        "principalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "partial", "settled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "personName", "direction", "principalAmount", "paidAmount", "dueDate", "status", "createdAt", "updatedAt"]
+    },
+    "VaultFolder": {
+      "title": "VaultFolder",
+      "description": "Organizational folder inside a user's personal digital vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "parentFolderId": { "type": "string", "maxLength": 128 },
+        "color": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "parentFolderId", "color", "createdAt"]
+    },
+    "VaultFile": {
+      "title": "VaultFile",
+      "description": "Metadata for a private document or photo stored in the server-side private vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "folderId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileExt": { "type": "string", "maxLength": 16 },
+        "sizeBytes": { "type": "number" },
+        "storageKey": { "type": "string", "maxLength": 256 },
+        "description": { "type": "string", "maxLength": 400 },
+        "isStarred": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "folderId", "fileName", "mimeType", "fileExt", "sizeBytes", "storageKey", "isStarred", "createdAt", "updatedAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Personal note or memory entry stored privately in the digital vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "folderId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "mood": { "type": "string", "maxLength": 40 },
+        "memoryDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "tags": { "type": "array" },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "folderId", "title", "content", "mood", "memoryDate", "tags", "isPinned", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and workspace settings, strictly accessible only by the owner."
+    },
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "User-owned financial accounts (Cash, Bank, Easypaisa, JazzCash)."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "User-owned income and expense categories."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-owned income and expense transactions."
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/Transfer" },
+      "description": "User-owned account-to-account transfer records."
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "User-owned monthly category budgets."
+    },
+    "/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User-owned savings goals."
+    },
+    "/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/Debt" },
+      "description": "User-owned receivables and payables."
+    },
+    "/vaultFolders/{folderId}": {
+      "schema": { "$ref": "#/entities/VaultFolder" },
+      "description": "User-owned digital vault folders."
+    },
+    "/vaultFiles/{fileId}": {
+      "schema": { "$ref": "#/entities/VaultFile" },
+      "description": "User-owned digital vault file metadata pointing to private server storage."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "User-owned private personal notes and memories."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "A H — Personal Manager",
+  "description": "Personal finance management and private digital vault. Your Money. Your Memories. Your Control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

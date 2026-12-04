@@ -1,0 +1,468 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isMonthKey(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxItems) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 40));
+    }
+
+    function accountExistsForUser(accountId) {
+      return (
+        exists(/databases/$(database)/documents/accounts/$(accountId))
+        && get(/databases/$(database)/documents/accounts/$(accountId)).data.userId == request.auth.uid
+      ) || (
+        existsAfter(/databases/$(database)/documents/accounts/$(accountId))
+        && getAfter(/databases/$(database)/documents/accounts/$(accountId)).data.userId == request.auth.uid
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'currency', 'timezone', 'theme', 'monthlyAlertThresholdPct', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'currency', 'timezone', 'theme', 'monthlyAlertThresholdPct', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isBoundedString(data.email, 3, 255)
+        && isBoundedString(data.displayName, 1, 120)
+        && (!('photoURL' in data) || isBoundedString(data.photoURL, 0, 1000))
+        && data.currency in ['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR']
+        && isBoundedString(data.timezone, 2, 64)
+        && data.theme in ['light', 'dark']
+        && data.monthlyAlertThresholdPct is number
+        && data.monthlyAlertThresholdPct >= 1
+        && data.monthlyAlertThresholdPct <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll(['userId', 'name', 'type', 'balance', 'currency', 'isArchived', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'type', 'institution', 'accountNumberLast4', 'balance', 'currency', 'isArchived', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isBoundedString(data.name, 1, 80)
+        && data.type in ['cash', 'bank', 'easypaisa', 'jazzcash']
+        && (!('institution' in data) || isBoundedString(data.institution, 0, 80))
+        && (!('accountNumberLast4' in data) || isBoundedString(data.accountNumberLast4, 0, 16))
+        && data.balance is number
+        && data.balance >= -1000000000
+        && data.balance <= 100000000000
+        && isBoundedString(data.currency, 3, 10)
+        && data.isArchived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['userId', 'name', 'type', 'color', 'isCustom', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'name', 'type', 'color', 'isCustom', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isBoundedString(data.name, 1, 60)
+        && data.type in ['income', 'expense']
+        && isBoundedString(data.color, 3, 20)
+        && data.isCustom is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['userId', 'accountId', 'categoryId', 'categoryName', 'type', 'amount', 'title', 'date', 'paymentMethod', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'accountId', 'categoryId', 'categoryName', 'type', 'amount', 'title', 'notes', 'date', 'paymentMethod', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.accountId)
+        && isValidId(data.categoryId)
+        && isBoundedString(data.categoryName, 1, 60)
+        && data.type in ['income', 'expense']
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000000
+        && isBoundedString(data.title, 1, 120)
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 500))
+        && isDateString(data.date)
+        && isBoundedString(data.paymentMethod, 1, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransfer(data) {
+      return data.keys().hasAll(['userId', 'fromAccountId', 'toAccountId', 'fromAccountName', 'toAccountName', 'amount', 'fee', 'date', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'fromAccountId', 'toAccountId', 'fromAccountName', 'toAccountName', 'amount', 'fee', 'note', 'date', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.fromAccountId)
+        && isValidId(data.toAccountId)
+        && data.fromAccountId != data.toAccountId
+        && isBoundedString(data.fromAccountName, 1, 80)
+        && isBoundedString(data.toAccountName, 1, 80)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000000
+        && data.fee is number
+        && data.fee >= 0
+        && data.fee <= 100000000
+        && (!('note' in data) || isBoundedString(data.note, 0, 300))
+        && isDateString(data.date)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasAll(['userId', 'categoryId', 'categoryName', 'monthlyLimit', 'alertThresholdPct', 'monthKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'categoryId', 'categoryName', 'monthlyLimit', 'alertThresholdPct', 'monthKey', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.categoryId)
+        && isBoundedString(data.categoryName, 1, 60)
+        && data.monthlyLimit is number
+        && data.monthlyLimit > 0
+        && data.monthlyLimit <= 10000000000
+        && data.alertThresholdPct is number
+        && data.alertThresholdPct >= 1
+        && data.alertThresholdPct <= 100
+        && isMonthKey(data.monthKey)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavingsGoal(data) {
+      return data.keys().hasAll(['userId', 'title', 'targetAmount', 'currentAmount', 'targetDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'targetAmount', 'currentAmount', 'targetDate', 'linkedAccountId', 'status', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isBoundedString(data.title, 1, 100)
+        && data.targetAmount is number
+        && data.targetAmount > 0
+        && data.targetAmount <= 100000000000
+        && data.currentAmount is number
+        && data.currentAmount >= 0
+        && data.currentAmount <= 100000000000
+        && isDateString(data.targetDate)
+        && (!('linkedAccountId' in data) || isBoundedString(data.linkedAccountId, 0, 128))
+        && data.status in ['active', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDebt(data) {
+      return data.keys().hasAll(['userId', 'personName', 'direction', 'principalAmount', 'paidAmount', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'personName', 'direction', 'principalAmount', 'paidAmount', 'dueDate', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isBoundedString(data.personName, 1, 100)
+        && data.direction in ['lent', 'borrowed']
+        && data.principalAmount is number
+        && data.principalAmount > 0
+        && data.principalAmount <= 10000000000
+        && data.paidAmount is number
+        && data.paidAmount >= 0
+        && data.paidAmount <= data.principalAmount
+        && isDateString(data.dueDate)
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 400))
+        && data.status in ['open', 'partial', 'settled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaultFolder(data) {
+      return data.keys().hasAll(['userId', 'name', 'parentFolderId', 'color', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'name', 'parentFolderId', 'color', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isBoundedString(data.name, 1, 80)
+        && isValidId(data.parentFolderId)
+        && isBoundedString(data.color, 3, 20)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVaultFile(data) {
+      return data.keys().hasAll(['userId', 'folderId', 'fileName', 'mimeType', 'fileExt', 'sizeBytes', 'storageKey', 'isStarred', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'folderId', 'fileName', 'mimeType', 'fileExt', 'sizeBytes', 'storageKey', 'description', 'isStarred', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.folderId)
+        && isBoundedString(data.fileName, 1, 200)
+        && isBoundedString(data.mimeType, 3, 120)
+        && data.fileExt in ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'docx', 'xlsx', 'pptx', 'txt']
+        && data.sizeBytes is number
+        && data.sizeBytes > 0
+        && data.sizeBytes <= 15728640
+        && isBoundedString(data.storageKey, 10, 256)
+        && (!('description' in data) || isBoundedString(data.description, 0, 400))
+        && data.isStarred is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll(['userId', 'folderId', 'title', 'content', 'mood', 'memoryDate', 'tags', 'isPinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'folderId', 'title', 'content', 'mood', 'memoryDate', 'tags', 'isPinned', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.folderId)
+        && isBoundedString(data.title, 1, 140)
+        && isBoundedString(data.content, 1, 20000)
+        && isBoundedString(data.mood, 1, 40)
+        && isDateString(data.memoryDate)
+        && isValidStringList(data.tags, 10)
+        && data.isPinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'currency', 'timezone', 'theme', 'monthlyAlertThresholdPct', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /accounts/{accountId} {
+      allow get: if isVerified() && isValidId(accountId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(accountId)
+        && isValidAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(accountId)
+        && existing().userId == request.auth.uid
+        && isValidAccount(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'institution', 'accountNumberLast4', 'balance', 'currency', 'isArchived', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(accountId) && existing().userId == request.auth.uid;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isVerified() && isValidId(categoryId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(categoryId)
+        && existing().userId == request.auth.uid
+        && isValidCategory(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color']);
+      allow delete: if isVerified() && isValidId(categoryId) && existing().userId == request.auth.uid;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isVerified() && isValidId(transactionId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && accountExistsForUser(incoming().accountId);
+      allow update: if isVerified()
+        && isValidId(transactionId)
+        && existing().userId == request.auth.uid
+        && isValidTransaction(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && accountExistsForUser(incoming().accountId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['accountId', 'categoryId', 'categoryName', 'type', 'amount', 'title', 'notes', 'date', 'paymentMethod', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(transactionId) && existing().userId == request.auth.uid;
+    }
+
+    match /transfers/{transferId} {
+      allow get: if isVerified() && isValidId(transferId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(transferId)
+        && isValidTransfer(incoming())
+        && incoming().createdAt == request.time
+        && accountExistsForUser(incoming().fromAccountId)
+        && accountExistsForUser(incoming().toAccountId);
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(transferId) && existing().userId == request.auth.uid;
+    }
+
+    match /budgets/{budgetId} {
+      allow get: if isVerified() && isValidId(budgetId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(budgetId)
+        && isValidBudget(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(budgetId)
+        && existing().userId == request.auth.uid
+        && isValidBudget(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'categoryName', 'monthlyLimit', 'alertThresholdPct', 'monthKey', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(budgetId) && existing().userId == request.auth.uid;
+    }
+
+    match /savingsGoals/{goalId} {
+      allow get: if isVerified() && isValidId(goalId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(goalId)
+        && isValidSavingsGoal(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(goalId)
+        && existing().userId == request.auth.uid
+        && existing().status != 'completed'
+        && isValidSavingsGoal(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetAmount', 'currentAmount', 'targetDate', 'linkedAccountId', 'status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['currentAmount', 'status', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(goalId) && existing().userId == request.auth.uid;
+    }
+
+    match /debts/{debtId} {
+      allow get: if isVerified() && isValidId(debtId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(debtId)
+        && isValidDebt(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(debtId)
+        && existing().userId == request.auth.uid
+        && existing().status != 'settled'
+        && isValidDebt(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['personName', 'direction', 'principalAmount', 'paidAmount', 'dueDate', 'notes', 'status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(debtId) && existing().userId == request.auth.uid;
+    }
+
+    match /vaultFolders/{folderId} {
+      allow get: if isVerified() && isValidId(folderId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(folderId)
+        && isValidVaultFolder(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(folderId)
+        && existing().userId == request.auth.uid
+        && isValidVaultFolder(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentFolderId', 'color']);
+      allow delete: if isVerified() && isValidId(folderId) && existing().userId == request.auth.uid;
+    }
+
+    match /vaultFiles/{fileId} {
+      allow get: if isVerified() && isValidId(fileId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(fileId)
+        && isValidVaultFile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(fileId)
+        && existing().userId == request.auth.uid
+        && isValidVaultFile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().storageKey == existing().storageKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'fileName', 'description', 'isStarred', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isStarred', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(fileId) && existing().userId == request.auth.uid;
+    }
+
+    match /memories/{memoryId} {
+      allow get: if isVerified() && isValidId(memoryId) && existing().userId == request.auth.uid;
+      allow list: if isVerified() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(memoryId)
+        && isValidMemory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(memoryId)
+        && existing().userId == request.auth.uid
+        && isValidMemory(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'title', 'content', 'mood', 'memoryDate', 'tags', 'isPinned', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(memoryId) && existing().userId == request.auth.uid;
+    }
+  }
+}
